@@ -1,0 +1,99 @@
+# Case Study 2: Online Banking System – Liskov Substitution Principle (LSP)
+Course: Advanced Object-Oriented Programming with Java
+Module: M3 – The Cost of Change
+
+================================================================================
+QUESTION 1: Applying the Liskov Substitution Principle to BankAccount
+================================================================================
+Barbara Liskov's formal behavioral subtyping principle states:
+"Let phi(x) be a property provable about objects x of type T. Then phi(y) should be true 
+for objects y of type S where S is a subtype of T."
+
+In the context of the banking system:
+- If a service or client method expects an abstraction of type BankAccount, it must be able 
+  to interact with any subtype (SavingsAccount, CurrentAccount, or FixedDepositAccount) interchangeably 
+  without knowing the concrete class and without causing unexpected runtime exceptions, broken state, 
+  or unexpected behavior.
+- Every contract commitment made by BankAccount (such as balance inquiries, deposits, or withdrawals) 
+  must be honored by all subtypes. Subtypes must preserve behavioral subtyping.
+
+================================================================================
+QUESTION 2: Direction of Strengthening and Weakening Preconditions & Postconditions
+================================================================================
+When overriding a method in a subclass:
+
+1. Preconditions can only be WEAKENED (or kept equal), NEVER STRENGTHENED:
+   - Rule: Subtypes may accept broader inputs or impose fewer restrictions than the supertype.
+   - Banking Violation (Strengthening): If BankAccount.withdraw(amount) requires `amount > 0`, 
+     a subclass cannot require `amount > 0 AND amount <= 5000 AND transactionCount < 3`.
+     Callers programmed against BankAccount do not know about these extra constraints and will fail.
+   - Permissible Weakening: A subclass could theoretically accept zero or negative amounts 
+     (e.g., treating negatives as deposits/reversals), relaxing caller requirements.
+
+2. Postconditions can only be STRENGTHENED (or kept equal), NEVER WEAKENED:
+   - Rule: Subtypes must deliver at least everything the supertype promised, plus optional extras.
+   - Banking Permissible Example (Strengthening): BankAccount.withdraw(amount) promises 
+     `balance == old(balance) - amount`. CurrentAccount delivers `balance == old(balance) - amount` 
+     AND `rewardPoints == old(rewardPoints) + 10`. The caller's core expectation is fully met.
+   - Banking Violation (Weakening): A subclass deducts `amount + hiddenPenalty` without the caller's 
+     knowledge, or fails to decrease the balance altogether.
+
+================================================================================
+QUESTION 3: Analysis of Four LSP Violation Signals in the Banking Application
+================================================================================
+1. Throwing an unexpected exception in an overridden method:
+   - Signal: FixedDepositAccount.withdraw() throws UnsupportedOperationException("Withdrawals not allowed").
+   - Impact: Calling code executing `account.withdraw(500)` crashes at runtime because BankAccount's 
+     contract does not declare or expect this rejection.
+
+2. Providing an empty overridden method (no-op):
+   - Signal: FixedDepositAccount.withdraw() is implemented with an empty body `{}` to avoid throwing an error.
+   - Impact: Silent failure. The postcondition (funds deducted) is completely broken. The caller assumes money 
+     was dispensed, leading to ledger discrepancies and phantom transactions.
+
+3. Introducing additional preconditions:
+   - Signal: SavingsAccount.withdraw() requires minimum notice or limits withdrawals to 3 per month.
+   - Impact: The subclass tightens the conditions under which it accepts requests, failing valid calls from 
+     clients relying on the general BankAccount contract.
+
+4. Using instanceof checks to distinguish subclasses:
+   - Signal:
+     ```java
+     if (account instanceof FixedDepositAccount) {
+         // skip withdrawal
+     } else {
+         account.withdraw(100);
+     }
+     ```
+   - Impact: The calling code is tightly coupled to specific implementations, eliminating polymorphic 
+     interchangeability and defeating the Open/Closed Principle.
+
+================================================================================
+QUESTION 4: Redesigning the Banking Class Hierarchy
+================================================================================
+To restore 100% substitutability, separate the withdrawal capability from the core account abstraction:
+
+1. BankAccount (Base Abstract Class):
+   - Represents all accounts. Provides account number, balance inquiry, and deposit(amount).
+   - Invariant: balance >= 0, account number is non-null and immutable.
+
+2. WithdrawableAccount (Interface / Subtype Abstraction):
+   - Defines `void withdraw(double amount) throws InsufficientFundsException;`
+   - Explicitly models accounts supporting on-demand debits.
+
+3. Subclasses:
+   - SavingsAccount extends BankAccount implements WithdrawableAccount (enforces minimum balance).
+   - CurrentAccount extends BankAccount implements WithdrawableAccount (enforces overdraft limit).
+   - FixedDepositAccount extends BankAccount ONLY (does NOT implement WithdrawableAccount).
+   
+Compile-time safety is achieved: methods requiring withdrawal operations accept `WithdrawableAccount`, 
+preventing an FD account from ever being passed incorrectly.
+
+================================================================================
+QUESTION 5: Test Cases & Demonstration of Impact
+================================================================================
+(See FaultyBankingDesign.java and BankLSPDemo.java):
+- FaultyDesign demonstrates how passing FixedDepositAccount into a generic monthly fee processing 
+  loop results in an unhandled UnsupportedOperationException crash.
+- Redesigned BankLSPDemo demonstrates batch processing over `List<WithdrawableAccount>` where 
+  SavingsAccount and CurrentAccount substitute flawlessly without `instanceof` checks.

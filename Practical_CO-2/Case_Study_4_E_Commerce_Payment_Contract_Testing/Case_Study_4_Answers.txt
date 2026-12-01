@@ -1,0 +1,89 @@
+# Case Study 4: E-Commerce Order Processing System – Contract Testing and Debugging
+Course: Advanced Object-Oriented Programming with Java
+Module: M3 – The Cost of Change
+
+================================================================================
+QUESTION 1: Preconditions, Postconditions, and Invariants for PaymentProcessor
+================================================================================
+
+1. Preconditions (Caller Responsibilities):
+   - `request != null`: The caller must pass a valid non-null payment request object.
+   - `request.getAmount() > 0.0`: Payment transactions must be strictly positive amounts.
+   - `request.getTransactionId() != null && !request.getTransactionId().isBlank()`: Must include a unique identifier.
+   - `request.getPaymentTarget() != null && !request.getPaymentTarget().isBlank()`: Payment target credential (card number, UPI VPA, or bank code) must be provided.
+   - If any precondition is broken, the implementer throws `IllegalArgumentException`.
+
+2. Postconditions (Implementer Guarantees):
+   - `result != null`: The processor must return a non-null PaymentResponse.
+   - `result.getTransactionId().equals(request.getTransactionId())`: Response ID must match the request ID.
+   - Successful Payment: If funds/credentials are valid, `result.getStatus() == PaymentStatus.SUCCESS` and `result.getAuthCode() != null`.
+   - Declined Payment: If funds/credentials fail, `result.getStatus() == PaymentStatus.FAILED` and `result.getFailureReason() != null`.
+   - State side effects: On success, `getTotalVolumeProcessed() == old(getTotalVolumeProcessed()) + request.getAmount()`.
+
+3. Class Invariants (System Consistency):
+   - `getTotalVolumeProcessed() >= 0.0`: Processed volume can never be negative.
+   - `getTotalSuccessfulTransactions() <= getTotalAttempts()`: Successful counts cannot exceed total requests.
+   - Idempotency & Auditability: Every transaction attempt is logged immutably.
+
+================================================================================
+QUESTION 2: Three PaymentProcessor Implementations
+================================================================================
+1. CreditCardPaymentProcessor:
+   - Validates card target format (16 digits).
+   - Generates unique credit authorization tokens (`AUTH-CC-...`).
+   - Satisfies contract: Enforces preconditions, accumulates volume, and returns structured success/failure responses.
+
+2. UpiPaymentProcessor:
+   - Validates UPI VPA virtual address format (must contain '@').
+   - Generates UPI authorization tokens (`AUTH-UPI-...`).
+   - Satisfies contract: Guarantees zero unhandled exceptions for formatting rejections.
+
+3. NetBankingPaymentProcessor:
+   - Validates supported bank codes (e.g., prefix `HDFC-` or `SBI-`).
+   - Generates Net Banking gateway tokens (`AUTH-NB-...`).
+   - Satisfies contract: Consistently maintains volume tracking and matching transaction IDs.
+
+================================================================================
+QUESTION 3: Reusable Contract-Testing Suite Design
+================================================================================
+(See PaymentContractTestRunner.java):
+The reusable contract test suite executes identical test cases across any implementation of PaymentProcessor without modifying test code:
+- Test 1 (Precondition Enforcement): Submitting `null` must trigger `IllegalArgumentException`.
+- Test 2 (Precondition Enforcement): Submitting negative amount (`-50.0`) must trigger `IllegalArgumentException`.
+- Test 3 (Postcondition Verification): Submitting a valid request must return a non-null response with matching transactionId.
+- Test 4 (Postcondition Verification): Successful payments must contain a non-null authorization code.
+
+================================================================================
+QUESTION 4: Runtime Errors & Contract Responsibility Analysis (Caller vs Implementer)
+================================================================================
+Under Bertrand Meyer's Design by Contract:
+- A precondition failure is a bug in the CALLER.
+- A postcondition or invariant failure is a bug in the IMPLEMENTER.
+
+Sample Scenarios:
+1. `NullPointerException: Cannot read field "length" because "paymentTarget" is null`
+   - Violated Clause: Precondition `request.getPaymentTarget() != null`.
+   - Responsible: CALLER. The client invoked the processor with missing credential data.
+2. `IllegalArgumentException: Transaction amount cannot be zero or negative`
+   - Violated Clause: Precondition `request.getAmount() > 0.0`.
+   - Responsible: CALLER. The client submitted an illegal payment amount.
+3. Method returns a `PaymentResponse` with `status == PaymentStatus.SUCCESS` but `authCode == null`
+   - Violated Clause: Postcondition "Successful transaction must contain a valid non-null authorization token".
+   - Responsible: IMPLEMENTER. The provider implementation failed to satisfy its guaranteed outcome.
+4. Method throws an unhandled raw `SQLException: Connection timed out`
+   - Violated Clause: Exception specification contract. Gateway failures must be wrapped in standard domain responses or handled cleanly.
+   - Responsible: IMPLEMENTER.
+
+================================================================================
+QUESTION 5: Design Autopsy of Defective Payment Implementation & Redesign
+================================================================================
+Defective Saboteur Implementation (`SaboteurPaymentProcessor`):
+- Defect 1: Silently bypasses precondition validation (allows negative or zero amounts).
+- Defect 2: Returns `null` on edge-case amounts (e.g., amount == 100), violating the postcondition `result != null`.
+- Defect 3: Returns `PaymentStatus.SUCCESS` with `authCode = null`, causing downstream NullPointerExceptions in fulfillment modules.
+- Defect 4: Returns `-1.0` for `getTotalVolumeProcessed()`, breaking the class invariant.
+
+Redesign & Remediation:
+- Introduce explicit gatekeeper checks at the method boundary (`validatePreconditions`).
+- Ensure immutable builder / factory instantiation for `PaymentResponse.success()` and `PaymentResponse.failure()`.
+- Add runtime assertions verifying `assert response != null` and `assert response.getAuthCode() != null` before returning.

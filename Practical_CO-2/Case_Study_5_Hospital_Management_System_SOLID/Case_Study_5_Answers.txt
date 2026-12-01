@@ -1,0 +1,76 @@
+# Case Study 5: Hospital Management System – The Cost of Change and SOLID Principles
+Course: Advanced Object-Oriented Programming with Java
+Module: M3 – The Cost of Change
+
+================================================================================
+QUESTION 1: Sources of Coupling & Increase in Cost of Change
+================================================================================
+Major Sources of Coupling in the Legacy Hospital System:
+1. Monolithic "God Class" (e.g., HospitalManager):
+   Consolidates patient intake, scheduling, invoice calculations, diagnostic imaging, and alert dispatching into a single sprawling class.
+2. Hardcoded Concrete Dependencies (`new` operator):
+   Core workflows directly instantiate specific classes (e.g., `new CashPayment()`, `new PdfInvoice()`, `new TwilioSms()`).
+3. Repetitive Conditional Cascades:
+   Control flow relies on extensive `if-else` and `switch` statements inspecting department and billing type strings across multiple service boundaries.
+
+How Coupling Drives Up the Cost of Change:
+- Ripple Effect: Introducing a single new clinical department or insurance tier forces modifications across 5+ unrelated source files.
+- Regression Risk: Modifying shared billing code to support copays risks breaking existing cash or UPI payment processing.
+- Testing Roadblocks: High coupling prevents unit testing in isolation, requiring full database or external network connections just to verify business calculations.
+
+================================================================================
+QUESTION 2: Applying SRP and OCP to Patient Registration and Billing Modules
+================================================================================
+1. Single Responsibility Principle (SRP):
+   - Deconstruct the monolithic registration and billing flow into cohesive, dedicated components:
+     * `Patient`: Encapsulates patient demographic and contact data.
+     * `PatientRegistrationService`: Coordinates intake validation and persistence.
+     * `BillingService`: Coordinates financial transactions without hardcoding fee formulas.
+     * `BillingStrategy`: Encapsulates specific fee calculation algorithms.
+
+2. Open/Closed Principle (OCP):
+   - Classes should be open for extension, but closed for modification.
+   - Define a strategy abstraction for billing:
+     ```java
+     public interface BillingStrategy {
+         double calculateFinalAmount(double rawAmount);
+         String getBillingType();
+     }
+     ```
+   - Implementations: `RegularBillingStrategy` (standard outpatient markup) and `InsuranceBillingStrategy` (custom copay percentage).
+   - Adding a corporate discount or government subsidy scheme simply requires writing a new class implementing `BillingStrategy`, leaving `BillingService` untouched.
+
+================================================================================
+QUESTION 3: Applying LSP and ISP to Diagnostic and Medical Service Modules
+================================================================================
+1. Interface Segregation Principle (ISP):
+   - Replace the fat `DiagnosticService` interface with focused role interfaces:
+     * `ImageScannable`: Exposes imaging methods (`captureScanImage()`) for Radiology/MRI.
+     * `BloodSampleAnalyzable`: Exposes lab testing methods (`runBiomarkerPanel()`) for Pathology.
+     * `ReportGeneratable`: Exposes diagnostic reporting methods (`renderReport()`).
+   - Pathology services are no longer forced to provide dummy or exception-throwing implementations for imaging methods.
+
+2. Liskov Substitution Principle (LSP):
+   - Every concrete medical test honors the general service contract without introducing unexpected preconditions or throwing `UnsupportedOperationException`. Any diagnostic test can be processed polymorphically.
+
+================================================================================
+QUESTION 4: Applying DIP & Design Patterns (Strategy, Factory, Observer)
+================================================================================
+1. Dependency Inversion Principle (DIP):
+   - High-level business modules (e.g., `AppointmentScheduler`) do not depend on low-level alert mechanisms (e.g., `SmsNotificationListener`). Both depend upon the abstraction `AppointmentEventListener`.
+
+2. Design Patterns Integrated:
+   - Strategy Pattern: `BillingStrategy` allows runtime selection and interchangeability of pricing calculations.
+   - Observer Pattern: `AppointmentScheduler` acts as the Subject, notifying registered `AppointmentEventListener` instances (SMS, Audit Logging) without compile-time coupling.
+   - Factory Pattern: Decouples client workflows from concrete diagnostic test instantiations based on test codes.
+
+================================================================================
+QUESTION 5: Architectural Comparison (Legacy vs Redesigned SOLID Architecture)
+================================================================================
+| Dimension                  | Legacy Architecture                          | Redesigned SOLID Architecture                 |
+|----------------------------|----------------------------------------------|-----------------------------------------------|
+| Extensibility              | Low (Requires modifying existing code)       | High (Add new classes via polymorphism)       |
+| Coupling                   | Tight (Concrete dependencies, 'new' keywords) | Loose (Inverted dependencies on interfaces)   |
+| Maintainability            | Low (Fragile, high regression defect rate)   | High (Isolated, single-responsibility units)  |
+| Testability                | Hard (Requires integration/full environment)  | Trivial (Easy to inject mocks/stubs)          |
+| Cost of New Hospital Service| High (Days of work, multiple files touched) | Low (Hours of work, zero existing code edits) |

@@ -1,0 +1,100 @@
+# Case Study 1: Smart Parking Management System – Design by Contract
+Course: Advanced Object-Oriented Programming with Java
+Module: M3 – The Cost of Change
+
+================================================================================
+QUESTION 1: Preconditions, Postconditions, Class Invariants, and Contract Clauses
+================================================================================
+
+1. Core Design by Contract (DbC) Definitions:
+   - Preconditions (Obligations on Caller):
+     * vehicle != null
+     * vehicle.getLicensePlate() != null && !vehicle.getLicensePlate().trim().isEmpty()
+     * vehicle.getType() != null
+     * !isVehicleParked(vehicle.getLicensePlate())  [Prevents duplicate active parking]
+     * spotId != null && isValidSpotId(spotId)      [For spot release]
+
+   - Postconditions (Guarantees by Implementer):
+     * returnedSpot != null && returnedSpot.isOccupied() == true
+     * returnedSpot.getParkedVehicle().equals(vehicle)
+     * getAvailableSpotsCount() == old(getAvailableSpotsCount()) - 1
+     * isVehicleParked(vehicle.getLicensePlate()) == true
+     * On releaseSpot(spotId): target spot is vacant, getAvailableSpotsCount() == old(count) + 1
+
+   - Class Invariants (Consistent System State):
+     * 0 <= getAvailableSpotsCount() <= getTotalCapacity()
+     * getAvailableSpotsCount() + getOccupiedSpotsCount() == getTotalCapacity()
+     * Every occupied spot holds a non-null Vehicle with a unique license plate.
+     * No two distinct spots can hold the same vehicle license plate simultaneously.
+
+2. Six Additional Contract Clauses (Non-signature behavioral commitments):
+   - Clause 1 (Concurrency & Thread Safety):
+     Allocation and release operations must maintain state integrity under concurrent invocations. Race conditions must never assign the same spot to two vehicles.
+   - Clause 2 (Query Purity & Idempotency):
+     Inspection operations (e.g., getAvailableSpotsCount(), isVehicleParked()) must be pure queries with zero side effects.
+   - Clause 3 (Size Compatibility Rule):
+     A spot cannot be assigned to a vehicle exceeding the spot's supported size category (e.g., TRUCK cannot fit in COMPACT).
+   - Clause 4 (Deterministic Failure / Non-Mutating Exception):
+     If capacity is exhausted, the allocator must throw an IllegalStateException deterministically without altering any internal counter or mapping.
+   - Clause 5 (Time Complexity Guarantee):
+     Spot lookup and assignment must execute in O(N) or O(log N) amortized time.
+   - Clause 6 (Fair / Deterministic Strategy Rule):
+     Spot selection must follow the specific documented strategy (e.g., lowest index, nearest entrance, or optimal size match) deterministically.
+
+================================================================================
+QUESTION 2: SpotAllocator Interface Design (Javadoc DbC Contract)
+================================================================================
+(See SpotAllocator.java for the full interface with preconditions, postconditions,
+and invariants formally specified in Javadoc annotations).
+
+================================================================================
+QUESTION 3: Three Implementations of SpotAllocator
+================================================================================
+1. FirstAvailableSpotAllocator:
+   - Selects the first unassigned spot that meets or exceeds the required size.
+   - Satisfies contract: Verifies input preconditions, decrements available spot count, sets vehicle mapping, and checks invariants before and after invocation.
+
+2. BestFitSpotAllocator:
+   - Selects the spot with the smallest dimensions that still satisfies vehicle size, minimizing wasted capacity.
+   - Satisfies contract: Enforces identical preconditions and postconditions while applying a tighter size-matching strategy.
+
+3. NearestToEntranceSpotAllocator:
+   - Selects an available compatible spot with the minimum physical distance to the entry gate.
+   - Satisfies contract: Prioritizes distance metrics while upholding identical DbC guarantees and invariants.
+
+================================================================================
+QUESTION 4: Common Contract-Testing Suite and Saboteur Detection
+================================================================================
+(See ContractTestSuite.java and SaboteurSpotAllocator.java):
+- Testing Strategy:
+  * The contract suite executes a uniform set of assertions against any implementation of SpotAllocator.
+  * Checks precondition enforcement by passing null references and duplicate license plates.
+  * Checks postcondition fulfillment by verifying spot occupancy state and count decrements.
+  * Validates class invariants before and after every operation.
+- Saboteur Implementation & Detection:
+  * SaboteurSpotAllocator intentionally violates the contract by accepting null inputs, returning un-occupied spots, and failing to decrement spot counts.
+  * The test suite immediately detects these violations and triggers descriptive AssertionErrors.
+
+================================================================================
+QUESTION 5: Analysis of Contract Violations (Caller vs Implementer)
+================================================================================
+Under Bertrand Meyer's Design by Contract principles:
+- "A violation of a precondition is the bug of the caller (client)."
+- "A violation of a postcondition or class invariant is the bug of the implementer (supplier)."
+
+Detailed Breakdown:
+1. Passing a null Vehicle or empty license plate:
+   - Responsible: CALLER.
+   - Reason: Client failed to satisfy entry obligations before method invocation.
+2. Attempting to allocate a spot for an already-parked vehicle:
+   - Responsible: CALLER.
+   - Reason: Client invoked an operation on invalid state forbidden by the precondition.
+3. Available spot count does not decrement after successful return:
+   - Responsible: IMPLEMENTER.
+   - Reason: Supplier method reported success but failed to establish postcondition guarantees.
+4. Allocating a COMPACT spot to a TRUCK:
+   - Responsible: IMPLEMENTER.
+   - Reason: Supplier implementation violated the size compatibility clause.
+5. Invariant violation (available + occupied != total capacity):
+   - Responsible: IMPLEMENTER.
+   - Reason: Internal data structures were corrupted during execution or exception unwinding.

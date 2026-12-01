@@ -1,0 +1,82 @@
+# Case Study 3: University Course Registration System – Interfaces, Abstract Classes, and Sealed Classes
+Course: Advanced Object-Oriented Programming with Java
+Module: M3 – The Cost of Change
+
+================================================================================
+QUESTION 1: Differentiating Interfaces, Abstract Classes, and Sealed Classes
+================================================================================
+1. Interface (e.g., `Registerable`, `Assessable`, `PrerequisiteCheckable`):
+   - Definition: A pure contract that defines "what" an object can do without dictating "what" it is.
+   - Use Case in Course Registration: Specifies non-hierarchical behavioral capabilities. For instance, both an academic course and an extracurricular workshop can be `Assessable` without sharing the same inheritance hierarchy.
+   - Mechanism: Supports multiple inheritance of type, promoting loose coupling.
+
+2. Abstract Class (e.g., `Course`):
+   - Definition: An incomplete class template that captures shared state and reusable core behavior.
+   - Use Case in Course Registration: Encapsulates common attributes (`courseCode`, `title`, `credits`, `enrolledStudents`) and shared enrollment tracking logic, while leaving specialized evaluation to specific subclasses.
+   - Mechanism: Single class inheritance ("is-a" relationship), facilitating high code reuse.
+
+3. Sealed Class (e.g., `sealed abstract class Course permits RegularCourse, LabCourse, ElectiveCourse, ResearchCourse`):
+   - Definition: A class or interface that explicitly restricts which subclasses or implementing classes may extend or implement it.
+   - Use Case in Course Registration: Establishes a closed, authoritative domain model where the university curriculum only permits four official academic course categories.
+   - Mechanism: Enables compiler-enforced exhaustiveness checks in pattern-matching switch expressions without requiring fallback `default` branches.
+
+================================================================================
+QUESTION 2: Role-Based Interfaces (Registerable, Assessable, PrerequisiteCheckable)
+================================================================================
+- `Registerable`: Declares methods for enrollment operations (`registerStudent`, `dropStudent`, `getEnrolledCount`).
+- `Assessable`: Declares methods for evaluation (`calculateFinalScore`, `getGradeLetter`).
+- `PrerequisiteCheckable`: Declares methods for checking eligibility (`meetsPrerequisites`).
+
+Why Role Interfaces Improve Flexibility:
+- Separation of Concerns: A grade reporting module requires only an `Assessable` reference, completely decoupled from registration deadlines or prerequisite validation rules.
+- Optional Capabilities: Courses without standard exams (such as research courses) or audited electives without prerequisites only implement the interfaces relevant to their behavior.
+
+================================================================================
+QUESTION 3: Interface Segregation Principle (ISP) & Unit Testing
+================================================================================
+The Interface Segregation Principle states:
+"Clients should not be forced to depend upon interfaces that they do not use."
+
+Impact on Redesign:
+- A monolithic `CourseInterface` forced all course types to implement methods like `runLabExperiment()`, `assignSupervisor()`, and `validatePrerequisites()`.
+- Consequently, an `ElectiveCourse` had to throw `UnsupportedOperationException` for lab-specific methods, causing violations of both ISP and LSP.
+- Decomposing the interface ensures each subclass only implements relevant methods.
+
+How Smaller Interfaces Improve Unit Testing:
+1. Focused Mocking: Unit tests for grading routines only need to mock `Assessable` rather than implementing a large interface with dozens of irrelevant methods.
+2. High Test Cohesion: Tests validating prerequisite rules are isolated from enrollment capacity or lab station tests, preventing cascading test failures.
+
+================================================================================
+QUESTION 4: Sealed Class Hierarchy & Closed Contracts
+================================================================================
+Defining `Course` as a sealed abstract class:
+```java
+public abstract sealed class Course implements Registerable 
+    permits RegularCourse, LabCourse, ElectiveCourse, ResearchCourse { ... }
+```
+- Closed Contract: Third-party code cannot introduce unauthorized subclasses (e.g., an unvetted `ExternalCourse`).
+- Exhaustive Pattern Matching:
+  A switch expression over the sealed type is verified by the compiler to cover every possible case:
+  ```java
+  public static String getGradingPolicy(Course course) {
+      return switch (course) {
+          case RegularCourse rc  -> "Midterm + Final Exam";
+          case LabCourse lc      -> "Lab Continuous Evaluation";
+          case ElectiveCourse ec -> "Project + Presentation";
+          case ResearchCourse rc -> "Thesis Defense";
+      };
+  }
+  ```
+  If a new course type is added to the `permits` clause in the future, the compiler flags every unhandled switch expression across the codebase.
+
+================================================================================
+QUESTION 5: Architectural Evaluation (Cost of Change Analysis)
+================================================================================
+1. Extensibility:
+   - Controlled extensibility within domain boundaries governed by the sealed hierarchy.
+2. Coupling:
+   - Client modules depend on narrow role interfaces rather than concrete subclasses, minimizing coupling.
+3. Maintainability:
+   - Modifications to lab station evaluation are strictly confined to `LabCourse` without altering regular or research course logic.
+4. Cost of Introducing a New Course Type:
+   - Low cost: Add the permitted subclass and let the Java compiler identify all exhaustive switches requiring updates.
